@@ -29,8 +29,9 @@ install(FILES
     ${CMAKE_CURRENT_BINARY_DIR}/CoreConfigVersion.cmake
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/Core)
 
+include(CTest)
+
 if(BUILD_TESTING)
-    include(CTest)
     enable_language(C)
     add_executable(core_abi_layout_probe tests/abi_layout_probe.c)
     target_link_libraries(core_abi_layout_probe PRIVATE core::core)
