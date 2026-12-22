@@ -1,0 +1,68 @@
+name: Check
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Build, test, install, and export check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTING=ON \
+            -DCMAKE_INSTALL_PREFIX="${{ runner.temp }}/bof3-prefix"
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Install
+        run: cmake --install build
+
+      - name: Verify installed CMake package export
+        run: |
+          consumer_dir="${{ runner.temp }}/core-consumer"
+          rm -rf "$consumer_dir"
+          mkdir -p "$consumer_dir"
+          cat > "$consumer_dir/CMakeLists.txt" <<'EOF'
+          cmake_minimum_required(VERSION 3.24)
+          project(CoreConsumer LANGUAGES C)
+          find_package(Core CONFIG REQUIRED)
+          add_executable(core_consumer main.c)
+          target_link_libraries(core_consumer PRIVATE core::core)
+          set_target_properties(core_consumer PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+          target_compile_options(core_consumer PRIVATE -Wall -Wextra -Werror -pedantic)
+          EOF
+          cat > "$consumer_dir/main.c" <<'EOF'
+          #include <core/abi.h>
+
+          int main(void)
+          {
+              const uint32_t version = ABI_MAKE_VERSION(1, 0, 0);
+              const abi_header_t header = {version, (uint32_t)sizeof(abi_header_t)};
+              return abi_header_compatible(&header, version, sizeof(abi_header_t)) ? 0 : 1;
+          }
+          EOF
+          cmake -S "$consumer_dir" -B "$consumer_dir/build" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="${{ runner.temp }}/bof3-prefix"
+          cmake --build "$consumer_dir/build"
+          "$consumer_dir/build/core_consumer"
